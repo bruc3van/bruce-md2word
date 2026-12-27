@@ -4,9 +4,9 @@
 
 ## 环境与工具注册
 
-当前包声明 Node.js `^24 || ^26`、DSH 服务包 `>=0.1.7-rc.2 <0.3.0`、Cordis `~4.0.4`。依赖范围允许 DSH 0.1.7-rc.2 与 0.2.x；当前集成测试基于 0.1.7-rc.2，0.2.x 尚未实测。不兼容更早版本，也不表示自动兼容 0.3 及以后版本。项目模式使用 `shell.execute()` / `result()`，传递宿主沙箱策略、取消信号和超时限制，执行失败不会重试。
+当前包声明 Node.js `^24 || ^26`、`engines.dsh` 与 DSH 服务包 `>=0.4.0-rc.1 <0.5.0`、Cordis `~4.3.0`。依赖范围覆盖 DSH `0.4.0-rc.1` 及 `0.4.x`（集成测试基于 `0.4.0-rc.1`），不兼容更早版本或 `0.5` 及以后版本。项目模式使用 `shell.execute()` / `result()`，传递宿主沙箱策略（含父执行提权令牌）、取消信号和超时限制，执行失败不会重试。
 
-插件通过 `cordis.patch.yml` 加载，需要 `tools` 服务；默认项目模式还需要 `shell`，附件模式需要 `fs` 和 `attachments`。对应服务就绪后才注册 `word_export`；服务卸载会撤销工具、取消任务并等待清理，恢复后重新注册。`skills` 可选，服务可用且 `skill: true` 时自动注册导出使用说明。无需单独安装 Skill 或全局 CLI。
+插件通过 `cordis.patch.yml` 加载，需要 `tools` 服务；默认项目模式还需要 `shell`，附件模式需要 `fs` 和 `attachments`。对应服务就绪后才注册 `word_export`；服务卸载会撤销工具、取消任务并等待清理，恢复后重新注册。`skills` 与 `workingDirectory` 可选：`skills` 可用且 `skill: true` 时自动注册导出使用说明；`workingDirectory` 可用时优先跟随会话当前工作目录而非仅读取 `session.header.cwd`。工具仅支持本地执行主机，面向非本地执行主机的调用由宿主工具管线以 `HOST_UNSUPPORTED` 拒绝。无需单独安装 Skill 或全局 CLI。
 
 ## word_export 输入与返回
 
@@ -118,7 +118,7 @@
 
 数值配置均为安全整数：`queueSize` 允许 0，其他字段至少为 1；`timeoutMs` 不超过 2147483647。配置 Schema 同时提供范围、步长和字段说明，加载时还会检查绝对路径与 CLI 命令。
 
-项目模式通过 `ctx.shell` 执行 CLI，传入会话工作目录、取消信号和当前沙箱策略；正文、路径及转换参数通过标准输入 JSON 传递，不拼接为 shell 命令。转换在运行 DSH 的本机完成，不引入远程转换服务。纯 Node 宿主用当前进程的 Node 运行包内 CLI；Electron 宿主（如 DSH Desktop）优先使用 PATH 上满足 Node 24/26 的 `node`（系统安装的 Node 或桌面端的 `node` shim），没有可用候选时以 `ELECTRON_RUN_AS_NODE=1` 启动宿主可执行文件（可用 `DSH_NODE_EXECUTABLE` 覆盖）。因此 Electron 宿主上的导出取决于 PATH 上 Node 的版本，请保持其为 Node 24 或 26。
+项目模式通过 `ctx.shell` 执行 CLI，传入会话当前工作目录（挂载 `workingDirectory` 服务时通过 `workingDirectory.ensure()` 获取，否则回退 `session.header.cwd` 或 `workspaceRoot`）、取消信号和当前沙箱策略（包含 `exec.parent.token` 对应的父执行提权）；正文、路径及转换参数通过标准输入 JSON 传递，不拼接为 shell 命令。转换在运行 DSH 的本机完成，不引入远程转换服务。纯 Node 宿主用当前进程的 Node 运行包内 CLI；Electron 宿主（如 DSH Desktop）优先使用 PATH 上满足 Node 24/26 的 `node`（系统安装的 Node 或桌面端的 `node` shim），没有可用候选时以 `ELECTRON_RUN_AS_NODE=1` 启动宿主可执行文件（可用 `DSH_NODE_EXECUTABLE` 覆盖）。因此 Electron 宿主上的导出取决于 PATH 上 Node 的版本，请保持其为 Node 24 或 26。
 
 CLI 在执行环境中读取文件、运行转换 worker，完成写入后才原子发布 DOCX；不覆盖文件，需要文件系统支持硬链接。拒绝符号链接输出目录。插件不直接使用宿主 Node 文件 API 写入项目。沙箱执行失败不会自动退回无沙箱执行。
 

@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile, mkdir, symlink } from 'node:fs/promises';
+import { readFile, realpath, writeFile, mkdir, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
 import sharp from 'sharp';
+import SessionStore from '@deepseek-ai/dsh-session-store';
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory';
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
+import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local';
+import LocalPwsh from '@deepseek-ai/dsh-pwsh-local';
+import LocalBash from '@deepseek-ai/dsh-bash-local';
+import { resolveConfig } from '../lib/config.js';
+import { runCli } from '../lib/runtime/cli-client.js';
 import { harness } from './harness.mjs';
 const source = text => ({ source: { kind: 'markdown', text } });
 const code = result => result.error?.info?.code;
@@ -81,4 +89,99 @@ test('traversal and symlink images never read outside the image base', async () 
     const outside = await h.call({ source: { kind: 'file', path: '../outside.md' } });
     assert.equal(code(outside), 'FS_SANDBOX_DENIED');
   } finally { await h.close(); }
+});
+
+async function createSessionAgent(ctx, id, cwd) {
+  await ctx.plugin(SessionStore);
+  const data = await ctx.sessionData.create(id, { cwd });
+  const session = ctx.sessions.prepare(data, { mode: 'create' });
+  ctx.sessions.enter(session);
+  ctx.sessions.announce(session);
+  const agentCtx = ctx.extend();
+  return { id, session, ctx: agentCtx, inject() {} };
+}
+
+test('workingDirectory moves take priority over session.header.cwd in attachment and project delivery', async () => {
+  const h = await harness();
+  try {
+    const rootReal = await realpath(h.root);
+    const moved = path.join(rootReal, 'moved');
+    await mkdir(moved);
+    const png = await sharp({ create: { width: 12, height: 12, channels: 4, background: '#00aa00' } }).png().toBuffer();
+    await writeFile(path.join(rootReal, 'note.md'), '# Original root');
+    await writeFile(path.join(moved, 'pic.png'), png);
+    await writeFile(path.join(moved, 'note.md'), '# Moved directory\n\n![pic](pic.png)');
+    await h.ctx.plugin(WorkingDirectory, { defaultDirectory: rootReal });
+    const agent = await createSessionAgent(h.ctx, 'wd-attachment', rootReal);
+    assert.equal(await h.ctx.workingDirectory.set(agent, moved), moved);
+    assert.equal(agent.session.header.cwd, rootReal);
+    const attached = await h.call({ source: { kind: 'file', path: 'note.md' }, strict: true }, new AbortController().signal, agent);
+    assert.equal(attached.isError, false, JSON.stringify(attached));
+    const zip = await JSZip.loadAsync(await h.bytes(attached.value.attachment));
+    assert.match(await zip.file('word/document.xml').async('string'), /Moved directory/);
+    assert.ok(Object.keys(zip.files).some(name => name.startsWith('word/media/') && !zip.files[name].dir));
+  } finally { await h.close(); }
+
+  const p = await harness({ delivery: 'project' }, undefined, { attachments: false });
+  try {
+    const rootReal = await realpath(p.root);
+    const moved = path.join(rootReal, 'moved-project');
+    await mkdir(moved);
+    await p.ctx.plugin(WorkingDirectory, { defaultDirectory: rootReal });
+    await p.ctx.plugin(LocalSubprocess);
+    await p.ctx.plugin(process.platform === 'win32' ? LocalPwsh : LocalBash, { cwd: rootReal });
+    const agent = await createSessionAgent(p.ctx, 'wd-project', rootReal);
+    assert.equal(await p.ctx.workingDirectory.set(agent, moved), moved);
+    const exported = await p.call({ source: { kind: 'markdown', text: '# Moved project export' }, strict: true }, new AbortController().signal, agent);
+    assert.equal(exported.isError, false, JSON.stringify(exported));
+    assert.equal(path.dirname(exported.value.path), path.join(moved, 'output'));
+    const zip = await JSZip.loadAsync(await readFile(exported.value.path));
+    assert.match(await zip.file('word/document.xml').async('string'), /Moved project export/);
+  } finally { await p.close(); }
+});
+
+test('project CLI forwards parent execution token to real SandboxPolicyService with moved workingDirectory', async () => {
+  const h = await harness({ delivery: 'project' }, undefined, { attachments: false });
+  try {
+    const rootReal = await realpath(h.root);
+    const moved = path.join(rootReal, 'escalated');
+    await mkdir(moved);
+    await h.ctx.plugin(WorkingDirectory, { defaultDirectory: rootReal });
+    await h.ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: rootReal });
+    await h.ctx.plugin(LocalSubprocess);
+    await h.ctx.plugin(process.platform === 'win32' ? LocalPwsh : LocalBash, { cwd: rootReal });
+    const agent = await createSessionAgent(h.ctx, 'wd-sandbox', rootReal);
+    assert.equal(await h.ctx.workingDirectory.set(agent, moved), moved);
+    const parentToken = Symbol('ptc-parent');
+    const release = h.ctx.sandboxPolicy.registerExecutionMode(parentToken, 'danger-full-access');
+    let observedSpec;
+    const resolve = h.ctx.shell.resolve.bind(h.ctx.shell);
+    h.ctx.shell.resolve = request => {
+      observedSpec = resolve(request);
+      return observedSpec;
+    };
+    try {
+      const result = await runCli(
+        h.ctx,
+        { source: { kind: 'markdown', text: '# Parent escalation' }, strict: true },
+        { agent, parent: { token: parentToken, host: undefined } },
+        resolveConfig({ workspaceRoot: rootReal }),
+        new AbortController().signal,
+      );
+      assert.equal(path.dirname(result.path), path.join(moved, 'output'));
+      assert.equal(observedSpec.workdir, moved);
+      assert.equal(observedSpec.sandboxPolicy?.mode, 'danger-full-access');
+      assert.equal(observedSpec.sandboxPolicy?.workspaceRoot, moved);
+    } finally { release(); }
+  } finally { await h.close(); }
+});
+
+test('package manifest declares DSH 0.4.0-rc.1 engines.dsh and matching peer ranges', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.engines.dsh, '>=0.4.0-rc.1 <0.5.0');
+  assert.equal(manifest.peerDependencies['@deepseek-ai/cordis'], '~4.3.0');
+  for (const [name, range] of Object.entries(manifest.peerDependencies)) {
+    if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, '>=0.4.0-rc.1 <0.5.0', name);
+  }
+  assert.equal(manifest.peerDependenciesMeta['@deepseek-ai/dsh-working-directory']?.optional, true);
 });

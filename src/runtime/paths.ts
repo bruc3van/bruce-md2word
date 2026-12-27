@@ -1,7 +1,9 @@
 import path from 'node:path';
+import type { Context } from '@deepseek-ai/cordis';
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs';
 import { FsError } from '@deepseek-ai/dsh-fs';
 import type { ToolExecution } from '@deepseek-ai/dsh-tools';
+import type {} from '@deepseek-ai/dsh-working-directory';
 import type { ResolvedConfig } from '../config.js';
 import { ExportError } from './errors.js';
 export type Source = { kind: 'file'; path: string } | { kind: 'markdown'; text: string; assetBaseDir?: string };
@@ -21,10 +23,23 @@ export function defaultOutputName(base: string): string {
   while (Buffer.byteLength(chars.join('') + '.docx') > 240) chars.pop();
   return outputName(chars.join('').replace(/[. ]+$/, '') || 'document');
 }
-export async function readInput(fs: FileSystem, input: WordExportInput, exec: ToolExecution, config: ResolvedConfig, signal: AbortSignal): Promise<InputData> {
+export async function resolveWorkingDirectory(
+  ctx: Pick<Context, 'get'> | undefined,
+  exec: Pick<ToolExecution, 'agent'>,
+  config: Pick<ResolvedConfig, 'workspaceRoot'>,
+  signal: AbortSignal,
+): Promise<string> {
   signal.throwIfAborted();
-  const cwd = exec.agent?.session.header.cwd ?? config.workspaceRoot;
-  if (!cwd || !path.isAbsolute(cwd)) throw new ExportError('A session cwd or absolute workspaceRoot is required.', 'CONFIGURATION_ERROR');
+  const workingDirectory = ctx?.get('workingDirectory');
+  const cwd = exec.agent && workingDirectory
+    ? await workingDirectory.ensure(exec.agent, signal)
+    : exec.agent?.session.header.cwd ?? config.workspaceRoot;
+  signal.throwIfAborted();
+  if (!cwd || !path.isAbsolute(cwd)) throw new ExportError('An absolute session cwd or workspaceRoot is required.', 'CONFIGURATION_ERROR');
+  return cwd;
+}
+export async function readInput(fs: FileSystem, input: WordExportInput, exec: ToolExecution, config: ResolvedConfig, signal: AbortSignal, ctx?: Pick<Context, 'get'>): Promise<InputData> {
+  const cwd = await resolveWorkingDirectory(ctx, exec, config, signal);
   const roots = await Promise.all([cwd, ...config.allowedReadRoots].map(root => fs.resolve(root, { signal })));
   const allowed = (target: FsTarget): void => { if (!roots.some(root => fs.contains(root, target))) throw new FsError('Input is outside the allowed reading roots.', 'FS_SANDBOX_DENIED'); };
   let markdown: string;

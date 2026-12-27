@@ -115,7 +115,7 @@ test('plugin unload cancels active conversion, removes tool and guidance', async
     assert.equal((await h.ctx.skills.list()).some(skill => skill.name === 'bruce-md2word'), false);
   } finally { await h.close(); }
 });
-test('attachment errors are preserved; the target registry renders their message without metadata', async () => {
+test('attachment errors are preserved with their structured error code', async () => {
   const h = await harness();
   try {
     const error = new AttachmentError('Unsupported fixture provider', 'ATTACHMENT_FILES_UNSUPPORTED');
@@ -124,7 +124,7 @@ test('attachment errors are preserved; the target registry renders their message
     const result = await h.call(args);
     assert.equal(result.isError, true);
     assert.equal(result.error.message, error.message);
-    assert.equal(result.error.info, undefined);
+    assert.deepEqual(result.error.info, { name: 'AttachmentError', code: 'ATTACHMENT_FILES_UNSUPPORTED' });
   } finally { await h.close(); }
 });
 test('cancellation racing with save hides success and preserves provider-owned committed bytes', async () => {

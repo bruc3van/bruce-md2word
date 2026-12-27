@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy';
 import { HarnessError } from '@deepseek-ai/dsh-llm';
 import type { ResolvedConfig } from '../config.js';
 import { defaults } from '../config.js';
-import type { WordExportInput } from './paths.js';
+import { resolveWorkingDirectory, type WordExportInput } from './paths.js';
 import type { Diagnostic } from '../core/diagnostics.js';
 import { ExportError, ContentIncompleteError } from './errors.js';
 import { spawnSync } from 'node:child_process';
@@ -182,11 +182,13 @@ export interface CliResult { path: string; fileName: string; mimeType: 'applicat
 export async function runCli(ctx: Context, args: WordExportInput, exec: ToolExecution, config: ResolvedConfig, signal: AbortSignal): Promise<CliResult> {
   const shell = ctx.get('shell');
   if (!shell) throw new ExportError('Project delivery requires the DSH shell executor.', 'CONFIGURATION_ERROR');
-  const cwd = exec.agent?.session.header.cwd ?? config.workspaceRoot;
-  if (!cwd || !path.isAbsolute(cwd)) throw new ExportError('An absolute session cwd or workspaceRoot is required.', 'CONFIGURATION_ERROR');
+  const cwd = await resolveWorkingDirectory(ctx, exec, config, signal);
   const policyService = ctx.get('sandboxPolicy');
   if (shell.sandboxMode !== undefined && !policyService) throw new ExportError('The confining shell executor requires sandboxPolicy.', 'CONFIGURATION_ERROR');
-  const sandboxPolicy = policyService?.resolve(exec.agent ? { session: exec.agent.session } : {});
+  const sandboxPolicy = policyService?.resolve({
+    ...(exec.agent ? { session: exec.agent.session } : {}),
+    ...(exec.parent ? { parent: exec.parent.token } : {}),
+  });
   const options = { ...Object.fromEntries(Object.keys(defaults).map(key => [key, config[key as keyof typeof defaults]])), allowedReadRoots: config.allowedReadRoots };
   const stdin = JSON.stringify({ protocol: 1, input: args, config: options });
   if (Buffer.byteLength(stdin) > 32 * 1024 * 1024) throw new ExportError('CLI request exceeds the transport limit.', 'LIMIT_EXCEEDED');

@@ -83,12 +83,12 @@ Skill 是可阅读的 [操作说明](skills/bruce-md2word/SKILL.md)，会把全�
 | `sharp` | `0.35.4` | 解码和处理图片，将生成的图表栅格化为 PNG；包含平台相关原生依赖。 |
 | `bmp-js` | `0.1.0` | 解码支持的 BMP 图片。 |
 | `jszip` | `3.10.2` | 检查 DOCX 压缩包结构及内部资源。 |
-| `@deepseek-ai/schemastery` | `3.18.2` | 定义配置与参数校验 Schema。 |
+| `@deepseek-ai/schemastery` | `3.21.0` | 定义配置与参数校验 Schema。 |
 | `beautiful-mermaid` | `1.1.3` | Mermaid 图表布局与 SVG 生成；经本项目适配后在构建时打包，用户无需另装。 |
 
 `beautiful-mermaid` 虽列于开发依赖，其渲染代码及相关依赖会随安装包内置。CLI 所需的部分 DSH 文件访问和运行辅助代码也在构建时打包；独立使用不要求启动 DSH 服务。`sharp` 的平台原生包及其他传递依赖会出现在安装清单中，具体以包管理器解析结果为准。
 
-DSH 插件另外依赖宿主的 Cordis、工具、文件和执行器服务：当前声明 Cordis `~4.0.4`，DSH 服务包 `>=0.1.7-rc.2 <0.3.0`（允许 0.1.7-rc.2 与 0.2.x；当前集成测试基于 0.1.7-rc.2）。默认项目模式需要 `tools` 与 `shell`；附件模式需要 `fs` 和 `attachments`；`skills` 服务可选。依赖中的 `dsh-llm` 用于宿主类型与错误接口，不代表转换过程调用模型。完整声明见 [package.json](package.json)，运行条件见 [Agent 参考](docs/agent-reference.md#环境与工具注册)。
+DSH 插件另外依赖宿主的 Cordis、工具、文件和执行器服务：当前声明 Cordis `~4.3.0`，`engines.dsh` 与 DSH 服务包 `>=0.4.0-rc.1 <0.5.0`（集成测试基于 `0.4.0-rc.1`）。默认项目模式需要 `tools` 与 `shell`；附件模式需要 `fs` 和 `attachments`；`skills`、`sandboxPolicy` 与 `workingDirectory` 服务可选。依赖中的 `dsh-llm` 用于宿主类型与错误接口，不代表转换过程调用模型。完整声明见 [package.json](package.json)，运行条件见 [Agent 参考](docs/agent-reference.md#环境与工具注册)。
 
 从源码构建还使用 TypeScript、esbuild、类型声明和 DSH 本地测试服务。直接安装已发布 npm 包无需手动配置这些开发工具。本项目采用 MIT 许可证；第三方代码保留各自许可证，来源见 [NOTICE](NOTICE)，打包组件的许可证随包存放于 `lib/CLI-LICENSES.txt` 和 `lib/MERMAID-LICENSES.txt`。
 
@@ -128,7 +128,7 @@ npx skills add bruc3van/bruce-md2word --skill bruce-md2word
 如果希望提前准备 CLI，也可以手动安装：
 
 ```sh
-npm install -g bruce-md2word@0.7.2
+npm install -g bruce-md2word@0.8.0
 ```
 
 也可以直接让 Agent 帮你完成：
@@ -141,12 +141,12 @@ npm install -g bruce-md2word@0.7.2
 
 独立 CLI 可用于 DSH 之外的环境。给 Agent 的安装与使用指令：
 
-> 请检查 Node.js 是否为 24 或 26，然后安装 bruce-md2word@0.7.2 的独立 CLI，将 docs/报告.md 严格导出为 Word。读取命令返回的 JSON，告诉我真实输出路径和警告；失败时说明错误码和原因。
+> 请检查 Node.js 是否为 24 或 26，然后安装 bruce-md2word@0.8.0 的独立 CLI，将 docs/报告.md 严格导出为 Word。读取命令返回的 JSON，告诉我真实输出路径和警告；失败时说明错误码和原因。
 
 对应命令：
 
 ```sh
-npm install -g bruce-md2word@0.7.2
+npm install -g bruce-md2word@0.8.0
 bruce-md2word docs/报告.md --strict -o output/项目报告.docx
 bruce-md2word --help
 ```
@@ -170,16 +170,16 @@ CLI 支持文件输入，也支持以 `-` 从标准输入读取 Markdown；正�
 <details>
 <summary>手动安装命令与环境要求</summary>
 
-当前包要求 Node.js `^24 || ^26`、DSH 服务包 `>=0.1.7-rc.2 <0.3.0`、Cordis `~4.0.4`。请在目标 DSH 环境中执行，将 `web` 换成实际 profile，并沿用该环境的 `DSH_HOME`。
+当前包要求 Node.js `^24 || ^26`、`engines.dsh` 与 DSH 服务包 `>=0.4.0-rc.1 <0.5.0`、Cordis `~4.3.0`。请在目标 DSH 环境中执行，将 `web` 换成实际 profile，并沿用该环境的 `DSH_HOME`。
 
 ```sh
-dsh plugin --profile web add bruce-md2word@0.7.1
+dsh plugin --profile web add bruce-md2word@0.8.0
 ```
 
 如果你的 DSH 通过 `npx` 启动，可使用对应版本的 CLI，例如：
 
 ```sh
-npx @deepseek-ai/dsh@0.1.7-rc.2 plugin --profile web add bruce-md2word@0.7.1
+npx @deepseek-ai/dsh@0.4.0-rc.1 plugin --profile web add bruce-md2word@0.8.0
 ```
 
 安装后重启对应 profile。默认项目模式需要 DSH 的 `tools` 与 `shell` 服务就绪，才会注册 `word_export`。版本来源见 [npm 包](https://www.npmjs.com/package/bruce-md2word)，服务依赖见 [运行参考](docs/agent-reference.md#环境与工具注册)。

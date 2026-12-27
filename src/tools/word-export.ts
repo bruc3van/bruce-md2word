@@ -39,7 +39,7 @@ export function createWordExport(ctx: Context, config: ResolvedConfig, queue: Ta
     async execute(args, exec) {
       try { return await queue.run(exec.signal, async signal => {
         if (config.delivery === 'project') return runCli(ctx, args, exec, config, signal);
-        const input = await readInput(ctx.fs, args, exec, config, signal);
+        const input = await readInput(ctx.fs, args, exec, config, signal, ctx);
         const attachments = ctx.get('attachments');
         if (!attachments) throw new ExportError('Attachment delivery requires the DSH attachment service.', 'CONFIGURATION_ERROR');
         const result = await runWorker(input.markdown, config, signal, (refs, ioSignal) => acquireImages(ctx.fs, refs, input, config, ioSignal));

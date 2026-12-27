@@ -26,7 +26,7 @@ test('CLI adapter passes session cwd, policy and signal without interpolating mo
   const policy = { mode: 'workspace-write', workspaceRoot: '/remote/project' };
   let spec;
   const shell = { sandboxMode: 'workspace-write', resolve: x => x, execute: executeResult(async x => { spec = x; return runResult(success); }) };
-  const ctx = { get: name => name === 'shell' ? shell : { resolve: request => { assert.equal(request.session, session); return policy; } } };
+  const ctx = { get: name => name === 'shell' ? shell : name === 'sandboxPolicy' ? { resolve: request => { assert.equal(request.session, session); return policy; } } : undefined };
   await runCli(ctx, args, { agent: { session } }, config, signal);
   assert.equal(spec.workdir, session.header.cwd);
   assert.equal(spec.sandboxPolicy, policy);
@@ -78,7 +78,7 @@ test('strict error diagnostics survive CLI transport and malformed diagnostic pa
   }
 });
 
-test('DSH 0.1.7 execution handle receives policy, stdin and a kill deadline', async () => {
+test('DSH shell execution handle receives policy, stdin and a kill deadline', async () => {
   const signal = new AbortController().signal;
   const policy = { mode: 'workspace-write', workspaceRoot: '/workspace' };
   let executions = 0;
@@ -96,13 +96,13 @@ test('DSH 0.1.7 execution handle receives policy, stdin and a kill deadline', as
       return { async result() { results++; return runResult(success); } };
     },
   };
-  const ctx = { get: name => name === 'shell' ? shell : { resolve: () => policy } };
+  const ctx = { get: name => name === 'shell' ? shell : name === 'sandboxPolicy' ? { resolve: () => policy } : undefined };
   assert.equal((await runCli(ctx, args, {}, config, signal)).path, success.path);
   assert.equal(executions, 1);
   assert.equal(results, 1);
 });
 
-test('DSH 0.1.7 propagates execution and result failures without retry', async () => {
+test('DSH shell execution propagates execution and result failures without retry', async () => {
   for (const phase of ['execute', 'result']) {
     const failure = new Error(`${phase} failed`);
     let executions = 0;
@@ -120,7 +120,7 @@ test('DSH 0.1.7 propagates execution and result failures without retry', async (
   }
 });
 
-test('DSH 0.1.7 result preserves sandbox, timeout and cancellation errors', async () => {
+test('DSH shell execution result preserves sandbox, timeout and cancellation errors', async () => {
   for (const [extra, expected] of [
     [{ sandbox: { denied: true } }, { code: 'FS_SANDBOX_DENIED' }],
     [{ sandbox: { runnerFailed: true } }, { code: 'CONFIGURATION_ERROR' }],

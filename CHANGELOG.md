@@ -1,3 +1,10 @@
+# v0.8.0
+
+- 适配上游 DSH `0.4.0-rc.1`：新增 `engines.dsh: ">=0.4.0-rc.1 <0.5.0"`，将 `@deepseek-ai/dsh-*` peerDependencies 范围更新为 `>=0.4.0-rc.1 <0.5.0`、Cordis 更新为 `~4.3.0`、`@deepseek-ai/schemastery` 更新为 `3.21.0`，不再兼容旧版 DSH 宿主。
+- 新增可选 `@deepseek-ai/dsh-working-directory` 支持：宿主挂载 `workingDirectory` 服务时，项目模式与附件模式均通过 `workingDirectory.ensure()` 跟随会话当前工作目录，未挂载时回退 `session.header.cwd` 或 `workspaceRoot`。
+- 项目模式调用 `sandboxPolicy.resolve()` 时透传 `exec.parent.token`，支持嵌套执行继承父执行沙箱提权策略；工具声明保持仅本地执行主机，非本地执行主机调用由宿主工具管线以 `HOST_UNSUPPORTED` 拒绝。
+- 同步测试夹具与独立安装包验证至 DSH `0.4.0-rc.1`（`PersistedSessionDataService`、`SessionProjectionRegistry`、`NativeToolRegistry` 及批处理 `ctx.tools.execute` 接口），更新 `AttachmentError` 结构化错误码断言，并补充真实 `WorkingDirectory` 与 `SandboxPolicyService` 集成测试。
+
 # v0.7.2
 
 - 修复 DSH Desktop（Electron 宿主）下 `word_export` 报「CLI returned invalid JSON」：插件此前用 `process.execPath` 启动包内 CLI，在桌面端这是 GUI 可执行文件，只会打开应用并返回空 stdout。现在 Electron 宿主优先使用 PATH 上的 `node`（系统安装的 Node 或桌面端的 `node` shim），并跳过版本不满足 `engines`（24/26）的候选；没有可用候选时，以 `ELECTRON_RUN_AS_NODE=1` 启动宿主可执行文件（可用 `DSH_NODE_EXECUTABLE` 覆盖）。纯 Node 宿主行为不变。

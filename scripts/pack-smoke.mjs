@@ -4,8 +4,8 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 const root = process.cwd();
-const dshVersion = '0.1.7-rc.2';
-const cordisVersion = '4.0.4';
+const dshVersion = '0.4.0-rc.1';
+const cordisVersion = '4.3.0';
 // npm run supplies the actual npm JS entry point on every OS, avoiding .cmd
 // shims and shell quoting on Windows (including paths containing spaces).
 const npmCli = process.env.npm_execpath;
@@ -21,16 +21,20 @@ try {
   }
   tarball = path.join(root, manifest[0].filename);
   await writeFile(path.join(temp, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  const peers = ['attachment', 'fs', 'llm', 'sandbox-policy', 'shell', 'skill', 'tools'];
-  const providers = ['fs-local', 'attachment-local', 'subprocess-local', `${process.platform === 'win32' ? 'pwsh' : 'bash'}-local`];
+  const peers = ['attachment', 'fs', 'llm', 'sandbox-policy', 'shell', 'skill', 'tools', 'working-directory'];
+  const providers = ['session-data-persisted', 'session-projection', 'system-prompt', 'tool-registry-native', 'fs-local', 'attachment-local', 'subprocess-local', `${process.platform === 'win32' ? 'pwsh' : 'bash'}-local`];
   npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', tarball, `@deepseek-ai/cordis@${cordisVersion}`,
     ...[...peers, ...providers].map(name => `@deepseek-ai/dsh-${name}@${dshVersion}`)], { cwd: temp, stdio: 'inherit' });
   console.log('Testing packed plugin against DSH ' + dshVersion);
   await writeFile(path.join(temp, 'smoke.mjs'), `
 import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted';
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import ToolRuntime from '@deepseek-ai/dsh-tools';
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local';
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local';
@@ -39,12 +43,23 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import * as plugin from 'bruce-md2word';
 const ctx = new Context();
+const runExport = async (callId, args) => {
+  const batch = await ctx.tools.execute({
+    calls: [{ type: 'tool-call', id: ToolCallId(callId), name: 'word_export', arguments: JSON.stringify(args) }],
+    signal: new AbortController().signal,
+  });
+  return batch.results[0].result;
+};
 try {
-  await ctx.plugin(SystemPrompt); await ctx.plugin(ToolRuntime);
+  await ctx.plugin(PersistedSessionDataService);
+  await ctx.plugin(SessionProjectionRegistry);
+  await ctx.plugin(SystemPrompt);
+  await ctx.plugin(ToolRuntime);
+  await ctx.plugin(NativeToolRegistry);
   await ctx.plugin(LocalFileSystem, { cwd: process.cwd() });
   await ctx.plugin(LocalAttachmentStore, { dshHome: process.cwd() + '/home' });
   const fiber = ctx.plugin(plugin, { workspaceRoot: process.cwd(), delivery: 'attachment' }); await fiber;
-  const result = await ctx.tools.execute({ callId: 'packed-export', name: 'word_export', arguments: { source: { kind: 'markdown', text: '# Isolated package\\n\\nWorker runs outside the source checkout.' } }, signal: new AbortController().signal });
+  const result = await runExport('packed-export', { source: { kind: 'markdown', text: '# Isolated package\\n\\nWorker runs outside the source checkout.' } });
   assert.equal(result.isError, false, JSON.stringify(result));
   let size = 0; for await (const chunk of ctx.attachments.readFileStream(result.value.attachment)) size += chunk.byteLength;
   assert.equal(size, result.value.sizeBytes);
@@ -52,7 +67,7 @@ try {
   console.log('Packed worker + DSH attachment round-trip passed on ' + process.version);
   await ctx.plugin(LocalSubprocess); await ctx.plugin(LocalShell, { cwd: process.cwd() });
   const local = ctx.plugin(plugin, { workspaceRoot: process.cwd() }); await local;
-  const exported = await ctx.tools.execute({ callId: 'packed-local-export', name: 'word_export', arguments: { source: { kind: 'markdown', text: '# Packaged default plugin $x_i^2$' } }, signal: new AbortController().signal });
+  const exported = await runExport('packed-local-export', { source: { kind: 'markdown', text: '# Packaged default plugin $x_i^2$' } });
   assert.equal(exported.isError, false, JSON.stringify(exported));
   const bytes = await readFile(exported.value.path);
   assert.equal(bytes.length, exported.value.sizeBytes);
